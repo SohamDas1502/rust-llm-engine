@@ -1,0 +1,96 @@
+qknorm_before_rope: argmax mismatches = 0 / 18
+rope_rotate_half: argmax mismatches = 2 / 18
+eps_outside_sqrt: argmax mismatches = 1 / 18
+== qknorm_before_rope
+prompt tokens: 18, vocab: 151936
+ pos     rel-L2  max|diff|         argmax top5 overlap
+   0   2.14e-06   5.15e-05           same          5/5
+   1   1.03e-04   7.68e-04           same          5/5
+   2   2.13e-04   2.21e-03           same          5/5
+   3   6.88e-05   1.55e-03           same          5/5
+   4   2.21e-04   2.57e-03           same          5/5
+   5   3.20e-05   1.52e-03           same          5/5
+   6   6.61e-05   2.18e-03           same          5/5
+   7   3.07e-04   4.43e-03           same          5/5
+   8   5.77e-04   5.37e-03           same          5/5
+   9   2.32e-04   6.86e-03           same          5/5
+  10   4.35e-04   5.35e-03           same          5/5
+  11   1.36e-04   3.56e-03           same          5/5
+  12   1.29e-04   7.34e-03           same          5/5
+  13   4.78e-04   4.53e-03           same          5/5
+  14   1.43e-04   4.63e-03           same          5/5
+  15   2.37e-04   6.71e-03           same          5/5
+  16   3.61e-04   6.82e-03           same          5/5
+  17   1.51e-03   1.41e-02           same          5/5
+
+top-5 at last position (token id: ref logit / rust logit):
+     262: +19.08193 / +19.07944
+     750: +15.22269 / +15.22474
+    1066: +13.78626 / +13.78950
+    1499: +12.86404 / +12.86576
+     474: +10.39175 / +10.39445
+
+worst rel-L2 1.51e-03, worst max|diff| 1.41e-02
+FAIL
+== rope_rotate_half
+prompt tokens: 18, vocab: 151936
+ pos     rel-L2  max|diff|         argmax top5 overlap
+   0   2.14e-06   5.15e-05           same          5/5
+   1   1.37e-01   1.31e+00           same          4/5
+   2   1.81e-01   2.60e+00           same          4/5
+   3   1.04e-01   3.10e+00           same          4/5
+   4   1.91e-01   3.31e+00           same          4/5
+   5   4.74e-01   1.02e+01           same          2/5
+   6   1.15e-01   4.24e+00           same          3/5
+   7   4.78e-01   4.04e+00           same          5/5
+   8   2.86e-01   3.10e+00           same          4/5
+   9   1.17e-01   3.51e+00     4210!=3190          4/5
+  10   7.40e-01   5.27e+00           same          3/5
+  11   2.02e-01   4.31e+00           same          5/5
+  12   8.15e-02   3.02e+00           same          3/5
+  13   5.98e-01   3.59e+00           same          5/5
+  14   1.16e-01   4.30e+00           same          3/5
+  15   1.37e-01   3.26e+00           same          3/5
+  16   1.50e-01   6.36e+00      382!=1667          3/5
+  17   5.95e-01   5.70e+00           same          5/5
+
+top-5 at last position (token id: ref logit / rust logit):
+     262: +19.08193 / +17.65607
+     750: +15.22269 / +17.17442
+    1066: +13.78626 / +13.25848
+    1499: +12.86404 / +14.02476
+     474: +10.39175 / +11.75902
+
+worst rel-L2 7.40e-01, worst max|diff| 1.02e+01
+FAIL
+== eps_outside_sqrt
+prompt tokens: 18, vocab: 151936
+ pos     rel-L2  max|diff|         argmax top5 overlap
+   0   3.65e-03   8.73e-02           same          5/5
+   1   8.84e-03   7.75e-02           same          5/5
+   2   8.08e-03   9.19e-02           same          5/5
+   3   1.94e-03   5.88e-02           same          5/5
+   4   4.31e-03   6.89e-02           same          5/5
+   5   8.17e-04   2.91e-02           same          5/5
+   6   2.33e-03   8.68e-02           same          5/5
+   7   5.61e-03   6.88e-02           same          5/5
+   8   9.02e-03   7.88e-02           same          5/5
+   9   3.56e-03   1.23e-01           same          5/5
+  10   7.55e-03   7.52e-02           same          5/5
+  11   2.06e-03   6.56e-02           same          5/5
+  12   1.88e-03   6.78e-02           same          5/5
+  13   1.10e-02   7.05e-02           same          5/5
+  14   1.75e-03   5.24e-02           same          5/5
+  15   3.15e-03   7.90e-02           same          5/5
+  16   4.15e-03   9.47e-02      382!=1667          5/5
+  17   1.08e-02   1.12e-01           same          5/5
+
+top-5 at last position (token id: ref logit / rust logit):
+     262: +19.08193 / +19.05115
+     750: +15.22269 / +15.23026
+    1066: +13.78626 / +13.80053
+    1499: +12.86404 / +12.83501
+     474: +10.39175 / +10.34204
+
+worst rel-L2 1.10e-02, worst max|diff| 1.23e-01
+FAIL

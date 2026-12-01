@@ -1,0 +1,18 @@
+import heapq
+from typing import Dict, List, Tuple
+
+
+def dijkstra(graph: Dict[str, List[Tuple[str, int]]], start: str, end: str) -> Tuple[int, List[str]]:
+    """Find the shortest path using Dijkstra's algorithm.
+
+    Args:
+        graph: Adjacency list mapping each node to a list of (neighbour, weight) pairs.
+        start: Starting node.
+        end: Target node.
+
+    Returns:
+        Tuple of (distance, path). If end is unreachable, returns (-1, []).
+
+    >>> dijkstra({"a": [("b", 1)], "b": []}, "a", "b")
+    (1, ['a', 'b'])
+    """

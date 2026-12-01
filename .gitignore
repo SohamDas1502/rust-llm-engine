@@ -1,0 +1,13 @@
+target/
+models/
+*.safetensors
+.venv/
+__pycache__/
+.env
+
+
+# Added by cargo
+
+/target
+# logits dumps and other scratch output
+out/
