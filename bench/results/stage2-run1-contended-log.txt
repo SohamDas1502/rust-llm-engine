@@ -1,0 +1,115 @@
+date: 2026-12-02T02:02:02Z
+git: 94926ec+dirty
+machine: Apple M1, 8 GB RAM, 4P+4E cores
+os: macOS 14.6.1
+rustc: 1.95.0
+swap: total = 7168.00M  used = 6130.88M  free = 1037.12M  (encrypted)
+memory: System-wide memory free percentage: 55%
+on power: 'AC Power'
+
+== memory bandwidth
+{
+  "buffer_bytes": 1073741824,
+  "label": "",
+  "read_gb_per_s_all_threads_median": 42.179543667090535,
+  "read_gb_per_s_one_thread_median": 9.80060684906945,
+  "repeats": 10,
+  "threads": 8
+}
+== KV cache ON, 18-token prompt, 64 new tokens
+loaded 32 layers in 8.47s (mmap + mlock, 8 rayon threads)
+warm-up...
+run 1: prefill 1.285s, 63 decode steps, median step 246.6 ms, total 20.05s
+run 2: prefill 1.028s, 63 decode steps, median step 204.2 ms, total 15.12s
+run 3: prefill 0.947s, 63 decode steps, median step 215.9 ms, total 17.59s
+{
+  "decode_step_ms": {
+    "max": 1228.540834,
+    "p10": 156.499875,
+    "p50": 221.22287500000002,
+    "p90": 391.35645800000003
+  },
+  "decode_tok_per_s_median": 4.520328198428847,
+  "end_to_end_tok_per_s_median": 3.6384515942676487,
+  "gen_tokens": 64,
+  "kv_cache": true,
+  "label": "cache-on short",
+  "prefill_secs_median": 1.027635459,
+  "prefill_tok_per_s_median": 17.515938986297666,
+  "prompt_tokens": 18,
+  "repeats": 3,
+  "threads": 8
+}
+== KV cache ON, 151-token prompt, 128 new tokens
+loaded 32 layers in 9.33s (mmap + mlock, 8 rayon threads)
+warm-up...
+run 1: prefill 8.695s, 127 decode steps, median step 139.3 ms, total 31.02s
+run 2: prefill 8.082s, 127 decode steps, median step 193.7 ms, total 37.33s
+run 3: prefill 8.700s, 127 decode steps, median step 180.7 ms, total 34.52s
+{
+  "decode_step_ms": {
+    "max": 803.233667,
+    "p10": 126.21154200000001,
+    "p50": 173.005,
+    "p90": 292.906333
+  },
+  "decode_tok_per_s_median": 5.780179763590648,
+  "end_to_end_tok_per_s_median": 3.70803299219539,
+  "gen_tokens": 128,
+  "kv_cache": true,
+  "label": "cache-on long",
+  "prefill_secs_median": 8.695489709,
+  "prefill_tok_per_s_median": 17.365324444431472,
+  "prompt_tokens": 151,
+  "repeats": 3,
+  "threads": 8
+}
+== KV cache OFF, 18-token prompt, 64 new tokens
+loaded 32 layers in 7.07s (mmap + mlock, 8 rayon threads)
+warm-up...
+run 1: prefill 1.035s, 63 decode steps, median step 2954.6 ms, total 171.42s
+run 2: prefill 0.821s, 63 decode steps, median step 2219.2 ms, total 146.22s
+run 3: prefill 0.949s, 63 decode steps, median step 2277.6 ms, total 152.94s
+{
+  "decode_step_ms": {
+    "max": 4479.014708000001,
+    "p10": 1265.62825,
+    "p50": 2500.460167,
+    "p90": 3521.392666
+  },
+  "decode_tok_per_s_median": 0.3999263868297407,
+  "end_to_end_tok_per_s_median": 0.41847589048878914,
+  "gen_tokens": 64,
+  "kv_cache": false,
+  "label": "cache-off short",
+  "prefill_secs_median": 0.949179917,
+  "prefill_tok_per_s_median": 18.96373877872513,
+  "prompt_tokens": 18,
+  "repeats": 3,
+  "threads": 8
+}
+== KV cache ON, mlock OFF, 18-token prompt, 16 new tokens
+loaded 32 layers in 4.59ms (mmap, 8 rayon threads)
+warm-up...
+run 1: prefill 0.943s, 15 decode steps, median step 124.4 ms, total 2.87s
+{
+  "decode_step_ms": {
+    "max": 172.102583,
+    "p10": 117.750041,
+    "p50": 124.44833299999999,
+    "p90": 131.079833
+  },
+  "decode_tok_per_s_median": 8.035463199012879,
+  "end_to_end_tok_per_s_median": 5.5789792777967735,
+  "gen_tokens": 16,
+  "kv_cache": true,
+  "label": "cache-on no-mlock short",
+  "prefill_secs_median": 0.943284708,
+  "prefill_tok_per_s_median": 19.08225570428732,
+  "prompt_tokens": 18,
+  "repeats": 1,
+  "threads": 8
+}
+
+swap: total = 7168.00M  used = 6051.50M  free = 1116.50M  (encrypted)
+memory: System-wide memory free percentage: 54%

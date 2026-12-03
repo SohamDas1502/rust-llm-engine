@@ -36,11 +36,22 @@ impl<'a> Bf16Tensor<'a> {
 
 /// Map the file into memory. The OS pages it in lazily, so "loading" is fast
 /// and the bytes are shared with the page cache rather than copied.
-pub fn mmap_file(path: &Path) -> Result<Mmap> {
+///
+/// With `lock = true` the pages are also `mlock`ed: read in once and pinned in
+/// RAM. Without it, on a memory-starved machine the OS evicts the weights
+/// first (clean file-backed pages are the cheapest thing to drop) and every
+/// forward pass re-reads them from SSD. Measured in stage 2: ~4 s per decode
+/// token unlocked vs tens of ms locked.
+pub fn mmap_file(path: &Path, lock: bool) -> Result<Mmap> {
     let file = File::open(path).with_context(|| format!("opening {}", path.display()))?;
     // SAFETY: the file must not be modified while mapped. We open it read-only
     // and treat the weights directory as immutable for the life of the process.
     let mmap = unsafe { Mmap::map(&file) }.with_context(|| format!("mmap {}", path.display()))?;
+    if lock {
+        if let Err(e) = mmap.lock() {
+            eprintln!("warning: could not mlock weights ({e}); they may be paged out under memory pressure");
+        }
+    }
     Ok(mmap)
 }
 

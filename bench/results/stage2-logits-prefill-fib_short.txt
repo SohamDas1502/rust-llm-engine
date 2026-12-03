@@ -1,0 +1,16 @@
+prompt tokens: 4, vocab: 151936
+ pos     rel-L2  max|diff|         argmax top5 overlap
+   0   2.14e-06   5.15e-05           same          5/5
+   1   2.63e-06   3.43e-05           same          5/5
+   2   1.78e-06   3.24e-05           same          5/5
+   3   1.52e-06   3.62e-05           same          5/5
+
+top-5 at last position (token id: ref logit / rust logit):
+     715: +12.02531 / +12.02532
+    4210: +11.16030 / +11.16030
+    2303: +10.75695 / +10.75696
+    3190: +10.75030 / +10.75031
+     220: +9.27223 / +9.27224
+
+worst rel-L2 2.63e-06, worst max|diff| 5.15e-05
+PASS

@@ -1,4 +1,7 @@
+mod bench;
 mod config;
+mod detok;
+mod engine;
 mod model;
 mod ops;
 mod sampler;
@@ -12,8 +15,9 @@ use std::time::Instant;
 use tokenizers::Tokenizer;
 
 use config::Config;
-use model::Model;
-use sampler::{Sampler, SamplerConfig};
+use engine::GenParams;
+use model::{KvCache, Model};
+use sampler::SamplerConfig;
 use weights::Weights;
 
 #[derive(Parser)]
@@ -22,6 +26,9 @@ struct Cli {
     /// Directory holding config.json, tokenizer.json and model.safetensors.
     #[arg(long, global = true, default_value = "models/Maincoder-1B")]
     model_dir: PathBuf,
+    /// Don't pin the weights in RAM with mlock (see weights::mmap_file).
+    #[arg(long, global = true)]
+    no_mlock: bool,
     #[command(subcommand)]
     cmd: Command,
 }
@@ -32,7 +39,7 @@ enum Command {
     Generate {
         #[command(flatten)]
         prompt: PromptArgs,
-        #[arg(long, default_value_t = 64)]
+        #[arg(long, default_value_t = 128)]
         max_tokens: usize,
         /// 0 = greedy decoding.
         #[arg(long, default_value_t = 0.0)]
@@ -41,6 +48,12 @@ enum Command {
         top_p: f32,
         #[arg(long, default_value_t = 0)]
         seed: u64,
+        /// Stop sequence (repeatable).
+        #[arg(long)]
+        stop: Vec<String>,
+        /// Recompute the whole sequence every step instead of using the KV cache.
+        #[arg(long)]
+        no_cache: bool,
     },
     /// Write logits for every prompt position to <out>.bin (f32 little-endian,
     /// shape [n, vocab]) and <out>.json, for comparison with tools/.
@@ -49,6 +62,34 @@ enum Command {
         prompt: PromptArgs,
         #[arg(long)]
         out: PathBuf,
+        /// Feed the prompt one token at a time through the KV cache (the
+        /// decode path) instead of in one batch (the prefill path).
+        #[arg(long)]
+        incremental: bool,
+    },
+    /// Measure prefill and decode throughput.
+    Bench {
+        #[command(flatten)]
+        prompt: PromptArgs,
+        #[arg(long, default_value_t = 64)]
+        gen_tokens: usize,
+        #[arg(long, default_value_t = 3)]
+        repeats: usize,
+        #[arg(long)]
+        no_cache: bool,
+        /// Append the JSON result as one line to this file.
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Free-form label stored with the result.
+        #[arg(long, default_value = "")]
+        label: String,
+    },
+    /// Measure sustained memory read bandwidth (the decode speed ceiling).
+    BenchMemory {
+        #[arg(long, default_value_t = 10)]
+        repeats: usize,
+        #[arg(long)]
+        out: Option<PathBuf>,
     },
 }
 
@@ -76,82 +117,105 @@ impl PromptArgs {
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
+    if let Command::BenchMemory { repeats, out } = &cli.cmd {
+        let result = bench::memory_bandwidth(*repeats);
+        return emit(&result, out.as_deref(), "");
+    }
+
     let cfg = Config::load(&cli.model_dir.join("config.json"))?;
     let tokenizer = Tokenizer::from_file(cli.model_dir.join("tokenizer.json")).map_err(|e| anyhow!("loading tokenizer: {e}"))?;
 
     let t0 = Instant::now();
-    let mmap = weights::mmap_file(&cli.model_dir.join("model.safetensors"))?;
+    let mmap = weights::mmap_file(&cli.model_dir.join("model.safetensors"), !cli.no_mlock)?;
     let w = Weights::parse(&mmap)?;
     let model = Model::load(cfg, &w)?;
     eprintln!(
-        "loaded {} layers in {:.2?} (mmap, {} rayon threads)",
+        "loaded {} layers in {:.2?} (mmap{}, {} rayon threads)",
         model.cfg.num_hidden_layers,
         t0.elapsed(),
+        if cli.no_mlock { "" } else { " + mlock" },
         rayon::current_num_threads()
     );
 
     match cli.cmd {
-        Command::Generate { prompt, max_tokens, temperature, top_p, seed } => {
-            let sampler = Sampler::new(SamplerConfig { temperature, top_p, seed });
-            generate(&model, &tokenizer, &prompt.text()?, max_tokens, sampler)
+        Command::Generate { prompt, max_tokens, temperature, top_p, seed, stop, no_cache } => {
+            let params = GenParams {
+                max_tokens,
+                sampler: SamplerConfig { temperature, top_p, seed },
+                stop,
+                stop_ids: vec![model.cfg.eos_token_id],
+                use_cache: !no_cache,
+            };
+            generate(&model, &tokenizer, &prompt.text()?, params)
         }
-        Command::Logits { prompt, out } => dump_logits(&model, &tokenizer, &prompt.text()?, &out),
+        Command::Logits { prompt, out, incremental } => dump_logits(&model, &tokenizer, &prompt.text()?, &out, incremental),
+        Command::Bench { prompt, gen_tokens, repeats, no_cache, out, label } => {
+            let args = bench::BenchArgs { prompt: prompt.text()?, gen_tokens, repeats, use_cache: !no_cache };
+            let result = bench::run(&model, &tokenizer, &args)?;
+            emit(&result, out.as_deref(), &label)
+        }
+        Command::BenchMemory { .. } => unreachable!("handled above"),
     }
 }
 
-fn encode(tokenizer: &Tokenizer, text: &str) -> Result<Vec<u32>> {
-    // add_special_tokens = false: Maincoder has no BOS token (bos_token_id is
-    // null and add_bos_token is false), so the prompt is encoded as-is.
-    let enc = tokenizer.encode(text, false).map_err(|e| anyhow!("tokenising: {e}"))?;
-    Ok(enc.get_ids().to_vec())
+/// Print a benchmark result and optionally append it to a JSON-lines file.
+fn emit(result: &serde_json::Value, out: Option<&Path>, label: &str) -> Result<()> {
+    let mut result = result.clone();
+    result["label"] = label.into();
+    println!("{}", serde_json::to_string_pretty(&result)?);
+    if let Some(path) = out {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+        writeln!(f, "{}", serde_json::to_string(&result)?)?;
+    }
+    Ok(())
 }
 
-fn generate(model: &Model, tokenizer: &Tokenizer, prompt: &str, max_tokens: usize, mut sampler: Sampler) -> Result<()> {
-    let mut tokens = encode(tokenizer, prompt)?;
-    let prompt_len = tokens.len();
-    eprintln!("prompt: {prompt_len} tokens {:?}", tokens);
-    let eos = model.cfg.eos_token_id;
+fn generate(model: &Model, tokenizer: &Tokenizer, prompt: &str, params: GenParams) -> Result<()> {
+    let ids = engine::encode(tokenizer, prompt)?;
+    let use_cache = params.use_cache;
+    eprintln!("prompt: {} tokens", ids.len());
 
     print!("{prompt}");
     std::io::stdout().flush()?;
-
     let start = Instant::now();
-    let mut printed = String::new();
-    for _ in 0..max_tokens {
-        // No KV cache yet: the whole sequence is recomputed every step.
-        let logits = model.forward(&tokens, false)?;
-        let next = sampler.sample(&logits);
-        if next == eos {
-            break;
-        }
-        tokens.push(next);
-
-        // Streaming detokenisation. A single token can be half of a multi-byte
-        // UTF-8 character, which decodes to U+FFFD; hold output back until the
-        // character is complete (ch. 20). Re-decoding everything each step is
-        // O(n²) but fine for a CLI.
-        let text = tokenizer.decode(&tokens[prompt_len..], false).map_err(|e| anyhow!("decoding: {e}"))?;
-        if !text.ends_with('\u{FFFD}') && text.starts_with(printed.as_str()) {
-            print!("{}", &text[printed.len()..]);
-            std::io::stdout().flush()?;
-            printed = text;
-        }
-    }
+    let out = engine::generate(model, tokenizer, &ids, params, |piece| {
+        print!("{piece}");
+        std::io::stdout().flush().is_ok()
+    })?;
     let elapsed = start.elapsed().as_secs_f64();
-    let generated = tokens.len() - prompt_len;
     println!();
+
+    let n = out.token_ids.len();
+    let decode_secs: f64 = out.step_secs.iter().sum();
     eprintln!(
-        "generated {generated} tokens in {elapsed:.2}s ({:.2} tok/s, no KV cache)",
-        generated as f64 / elapsed
+        "{n} tokens in {elapsed:.2}s | prefill {:.2}s ({:.1} tok/s) | decode {:.2} tok/s | finish: {:?} | kv cache: {}",
+        out.prefill_secs,
+        ids.len() as f64 / out.prefill_secs,
+        out.step_secs.len() as f64 / decode_secs,
+        out.finish,
+        if use_cache { "on" } else { "off" }
     );
     Ok(())
 }
 
-fn dump_logits(model: &Model, tokenizer: &Tokenizer, prompt: &str, out: &Path) -> Result<()> {
-    let tokens = encode(tokenizer, prompt)?;
+fn dump_logits(model: &Model, tokenizer: &Tokenizer, prompt: &str, out: &Path, incremental: bool) -> Result<()> {
+    let tokens = engine::encode(tokenizer, prompt)?;
     let start = Instant::now();
-    let logits = model.forward(&tokens, true)?;
-    eprintln!("forward over {} tokens in {:.2?}", tokens.len(), start.elapsed());
+    let mut cache = KvCache::new(&model.cfg);
+    let logits = if incremental {
+        // One token at a time: exercises the KV-cache decode path.
+        let mut all = Vec::with_capacity(tokens.len() * model.cfg.vocab_size);
+        for &t in &tokens {
+            all.extend(model.forward(&[t], &mut cache, false)?);
+        }
+        all
+    } else {
+        model.forward(&tokens, &mut cache, true)?
+    };
+    eprintln!("forward over {} tokens in {:.2?} (incremental: {incremental})", tokens.len(), start.elapsed());
 
     if let Some(dir) = out.parent() {
         std::fs::create_dir_all(dir)?;
@@ -164,6 +228,7 @@ fn dump_logits(model: &Model, tokenizer: &Tokenizer, prompt: &str, out: &Path) -
         "shape": [tokens.len(), model.cfg.vocab_size],
         "dtype": "float32",
         "source": "rust-llm-engine",
+        "incremental": incremental,
     });
     std::fs::write(out.with_extension("json"), serde_json::to_string_pretty(&meta)?)?;
     eprintln!("wrote {}.{{bin,json}}", out.display());
