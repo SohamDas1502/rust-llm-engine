@@ -1,0 +1,21 @@
+pass@1 = 125/164 = 76.22%   (95% CI ±6.5 points: 69.7–82.7%)
+finish reasons: {'stop': 164}
+completion tokens: median 55.0, mean 63.1, max 353; seconds per problem: median 16.8, total 51.1 min
+failures by type:
+   21  AssertionError (wrong answer)
+    2  Test 3
+    2  Error
+    2  Test 1
+    1  pop from empty list
+    1  must be real number, not NoneType
+    1  timed out
+    1  This prints if this assert fails 1 (good for debugging!)
+    1  Test 2
+    1  substring not found
+    1  ord() expected a character, but string of length 6 found
+    1  list index out of range
+    1  This prints if this assert fails 4 (good for debugging!)
+    1  name 'is_prime' is not defined
+    1  First test error
+    1  This prints if this assert fails 5 (also good for debugging!
+failed tasks (39): 1 32 33 39 41 54 64 72 81 84 86 89 91 93 99 100 108 110 115 116 118 120 125 126 128 129 130 132 134 137 138 140 141 143 145 148 151 160 163

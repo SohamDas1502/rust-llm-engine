@@ -1,0 +1,3 @@
+HF float32 teacher-forced check over 164 Rust HumanEval completions
+  162  agrees at every completion token
+    2  agrees (final token differs only because the stop string truncated it)

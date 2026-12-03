@@ -1,0 +1,9 @@
+date: 2026-12-03T02:29:08Z
+git: 26d1c5a
+machine: Apple M1, 8 GB RAM, 4P+4E cores
+os: macOS 14.6.1
+rustc: 1.95.0
+swap: total = 6144.00M  used = 4826.81M  free = 1317.19M  (encrypted)
+memory: System-wide memory free percentage: 55%
+on power: 'Battery Power'
+engine: 26d1c5a, bf16 weights, f32 compute, mlock, greedy

@@ -1,0 +1,17 @@
+;; macOS sandbox profile for executing model-generated HumanEval code.
+;; Allows reading (Python needs its stdlib) but:
+;;   - no network at all (IP or remote), only local unix sockets, which
+;;     Python's multiprocessing.Manager uses to talk to its worker processes
+;;   - no file writes except inside SANDBOX_DIR (TMPDIR and the results file)
+(version 1)
+(allow default)
+(deny network*)
+(allow network* (local unix-socket))
+(allow network* (remote unix-socket))
+(deny file-write*)
+(allow file-write*
+  (subpath (param "SANDBOX_DIR"))
+  (literal "/dev/null")
+  (literal "/dev/dtracehelper")
+  (regex #"^/dev/tty")
+  (regex #"^/private/var/folders/.*/C/"))
