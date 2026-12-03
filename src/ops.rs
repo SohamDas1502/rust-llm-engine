@@ -6,6 +6,7 @@
 //!   in_features), so `y = x · Wᵀ` (From Tin to Tokens, ch. 21).
 //! - Every reduction accumulates in f32 (ch. 21: "Accumulate in FP32 regardless").
 
+use crate::quant::{Int8Tensor, dot_i8};
 use crate::weights::Bf16Tensor;
 use rayon::prelude::*;
 
@@ -40,47 +41,144 @@ pub fn dot(a: &[f32], b: &[f32]) -> f32 {
     sum
 }
 
+/// A weight matrix in one of the storage formats the engine supports.
+pub enum Linear<'a> {
+    /// bf16, read straight from the memory-mapped checkpoint.
+    Bf16(Bf16Tensor<'a>),
+    /// int8 with one f32 scale per row (stage 5, `quant.rs`).
+    Int8(Int8Tensor),
+}
+
+impl Linear<'_> {
+    pub fn rows(&self) -> usize {
+        match self {
+            Linear::Bf16(t) => t.rows,
+            Linear::Int8(t) => t.rows,
+        }
+    }
+
+    pub fn cols(&self) -> usize {
+        match self {
+            Linear::Bf16(t) => t.cols,
+            Linear::Int8(t) => t.cols,
+        }
+    }
+
+    /// Bytes that have to be read to use the whole matrix once.
+    pub fn bytes(&self) -> usize {
+        match self {
+            Linear::Bf16(t) => 2 * t.data.len(),
+            Linear::Int8(t) => t.bytes(),
+        }
+    }
+
+    /// Row `j` converted to f32 (dequantised for int8).
+    fn widen_row(&self, j: usize, dst: &mut [f32]) {
+        match self {
+            Linear::Bf16(t) => {
+                for (d, &s) in dst.iter_mut().zip(t.row(j)) {
+                    *d = bf16_to_f32(s);
+                }
+            }
+            Linear::Int8(t) => {
+                let scale = t.scales[j];
+                for (d, &q) in dst.iter_mut().zip(t.row(j)) {
+                    *d = q as f32 * scale;
+                }
+            }
+        }
+    }
+
+    /// Row `j` · x, reading the stored weights directly (no scratch copy).
+    #[inline]
+    fn dot_row(&self, j: usize, x: &[f32]) -> f32 {
+        match self {
+            Linear::Bf16(t) => dot_bf16(x, t.row(j)),
+            Linear::Int8(t) => dot_i8(x, t.row(j)) * t.scales[j],
+        }
+    }
+}
+
+/// Which matmul implementation to use. Both are kept so stage 5 can measure
+/// one against the other on the same binary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Kernel {
+    /// Stage 2: one rayon task per output row; each row is first widened into
+    /// a scratch buffer, then dotted with each token.
+    Baseline,
+    /// Stage 5: for decode, rows are grouped 32 per task and each dot product
+    /// reads bf16/int8 directly, with no scratch copy. Prefill is unchanged.
+    Tuned,
+}
+
 /// `out = x · Wᵀ` for `n` token rows.
 ///
 /// - `x`:   [n, k] f32
-/// - `w`:   [m, k] bf16 (m output features, k input features)
+/// - `w`:   [m, k] (m output features, k input features)
 /// - `out`: [n, m] f32
 ///
-/// Parallelised over output features with rayon: each task widens one weight
-/// row to f32 once, then reuses it for all `n` tokens. During decode n == 1 and
-/// this is a matrix-vector product that is limited by memory bandwidth (every
-/// weight byte is read once per token); during prefill n > 1 and the converted
-/// row is reused n times, so it becomes compute-bound (ch. 1).
-pub fn matmul(out: &mut [f32], x: &[f32], w: &Bf16Tensor, n: usize) {
-    let (m, k) = (w.rows, w.cols);
+/// During decode n == 1 and this is a matrix-vector product that is limited by
+/// memory bandwidth (every weight byte is read once per token); during prefill
+/// n > 1 and each weight row is reused n times, so it becomes compute-bound
+/// (ch. 1).
+pub fn matmul(out: &mut [f32], x: &[f32], w: &Linear, n: usize, kernel: Kernel) {
+    let (m, k) = (w.rows(), w.cols());
     assert_eq!(x.len(), n * k, "matmul: x has wrong length");
     assert_eq!(out.len(), n * m, "matmul: out has wrong length");
-
-    if n == 1 {
-        // Matrix-vector: each output element is one weight row · x.
-        out.par_iter_mut().enumerate().for_each_init(
-            || vec![0.0f32; k],
-            |row_f32, (j, o)| {
-                widen_row(row_f32, w.row(j));
-                *o = dot(x, row_f32);
-            },
-        );
-        return;
+    match (kernel, n) {
+        (Kernel::Baseline, 1) => matvec_baseline(out, x, w),
+        (Kernel::Baseline, _) => matmul_baseline(out, x, w, n),
+        (Kernel::Tuned, 1) => matvec_tuned(out, x, w),
+        // Prefill: the tuned kernel deliberately reuses the baseline. Two
+        // attempts at a faster prefill (4-token register blocking, and 32-row
+        // tasks) were measured slower on the M1 and removed; see notes/stage-5.md.
+        (Kernel::Tuned, _) => matmul_baseline(out, x, w, n),
     }
+}
 
-    // Matrix-matrix: compute the transposed result [m, n] so that each task
-    // owns one contiguous chunk (all tokens for one output feature), then
-    // transpose back into [n, m].
+fn matvec_baseline(out: &mut [f32], x: &[f32], w: &Linear) {
+    let k = w.cols();
+    out.par_iter_mut().enumerate().for_each_init(
+        || vec![0.0f32; k],
+        |row_f32, (j, o)| {
+            w.widen_row(j, row_f32);
+            *o = dot(x, row_f32);
+        },
+    );
+}
+
+fn matmul_baseline(out: &mut [f32], x: &[f32], w: &Linear, n: usize) {
+    let (m, k) = (w.rows(), w.cols());
+    // Compute the transposed result [m, n] so each task owns one contiguous
+    // chunk (all tokens for one output feature), then transpose back.
     let mut out_t = vec![0.0f32; m * n];
     out_t.par_chunks_mut(n).enumerate().for_each_init(
         || vec![0.0f32; k],
         |row_f32, (j, col)| {
-            widen_row(row_f32, w.row(j));
+            w.widen_row(j, row_f32);
             for (t, o) in col.iter_mut().enumerate() {
                 *o = dot(&x[t * k..(t + 1) * k], row_f32);
             }
         },
     );
+    transpose_into(out, &out_t, m, n);
+}
+
+/// Output rows handed to one rayon task. One row is only ~3 KB of bf16 and
+/// a few hundred ns of work, so per-row tasks spend a large share of their
+/// time in scheduling; 32 rows per task amortises that. The smallest matrices
+/// (k_proj and v_proj, 384 rows) still split into 12 tasks for 8 threads.
+const ROWS_PER_TASK: usize = 32;
+
+fn matvec_tuned(out: &mut [f32], x: &[f32], w: &Linear) {
+    out.par_chunks_mut(ROWS_PER_TASK).enumerate().for_each(|(c, outs)| {
+        for (r, o) in outs.iter_mut().enumerate() {
+            *o = w.dot_row(c * ROWS_PER_TASK + r, x);
+        }
+    });
+}
+
+fn transpose_into(out: &mut [f32], out_t: &[f32], m: usize, n: usize) {
     for j in 0..m {
         for t in 0..n {
             out[t * m + j] = out_t[j * n + t];
@@ -88,10 +186,24 @@ pub fn matmul(out: &mut [f32], x: &[f32], w: &Bf16Tensor, n: usize) {
     }
 }
 
-fn widen_row(dst: &mut [f32], src: &[u16]) {
-    for (d, &s) in dst.iter_mut().zip(src) {
-        *d = bf16_to_f32(s);
+/// x · bf16 row, widening each weight as it is read (no scratch buffer).
+#[inline]
+pub fn dot_bf16(x: &[f32], w: &[u16]) -> f32 {
+    debug_assert_eq!(x.len(), w.len());
+    let mut acc = [0.0f32; 8];
+    let xc = x.chunks_exact(8);
+    let wc = w.chunks_exact(8);
+    let (xr, wr) = (xc.remainder(), wc.remainder());
+    for (a, b) in xc.zip(wc) {
+        for i in 0..8 {
+            acc[i] += a[i] * bf16_to_f32(b[i]);
+        }
     }
+    let mut sum: f32 = acc.iter().sum();
+    for (a, &b) in xr.iter().zip(wr) {
+        sum += a * bf16_to_f32(b);
+    }
+    sum
 }
 
 /// RMSNorm over each `dim`-sized row of `x`, in place:
@@ -213,7 +325,7 @@ mod tests {
         // W is 3x4, x is 2 tokens of 4 features.
         let w_f32 = [1.0f32, 2.0, 0.5, -1.0, 0.0, 1.0, 1.0, 1.0, -2.0, 0.25, 4.0, 0.0];
         let w_bits: Vec<u16> = w_f32.iter().map(|&v| to_bf16(v)).collect();
-        let w = Bf16Tensor { data: &w_bits, rows: 3, cols: 4 };
+        let w = Linear::Bf16(Bf16Tensor { data: &w_bits, rows: 3, cols: 4 });
         let x = [1.0f32, 2.0, 3.0, 4.0, -1.0, 0.0, 0.5, 2.0];
 
         let mut expected = [0.0f32; 6];
@@ -222,13 +334,33 @@ mod tests {
                 expected[t * 3 + j] = (0..4).map(|i| x[t * 4 + i] * w_f32[j * 4 + i]).sum();
             }
         }
-        let mut out = [0.0f32; 6];
-        matmul(&mut out, &x, &w, 2);
-        assert_eq!(out, expected);
+        for kernel in [Kernel::Baseline, Kernel::Tuned] {
+            let mut out = [0.0f32; 6];
+            matmul(&mut out, &x, &w, 2, kernel);
+            assert_eq!(out, expected);
 
-        let mut out1 = [0.0f32; 3];
-        matmul(&mut out1, &x[..4], &w, 1);
-        assert_eq!(out1, expected[..3]);
+            let mut out1 = [0.0f32; 3];
+            matmul(&mut out1, &x[..4], &w, 1, kernel);
+            assert_eq!(out1, expected[..3]);
+        }
+    }
+
+    #[test]
+    fn tuned_kernels_match_baseline_on_odd_shapes() {
+        // Shapes that are not multiples of 8 (dot lanes) or 32 (rows per
+        // task) exercise every remainder path.
+        let (m, k, n) = (67, 45, 7);
+        let w_bits: Vec<u16> = (0..m * k).map(|i| to_bf16(((i * 37 % 101) as f32 - 50.0) / 25.0)).collect();
+        let w = Linear::Bf16(Bf16Tensor { data: &w_bits, rows: m, cols: k });
+        let x: Vec<f32> = (0..n * k).map(|i| ((i * 13 % 29) as f32 - 14.0) / 7.0).collect();
+        for rows in [1, n] {
+            let (mut a, mut b) = (vec![0.0f32; rows * m], vec![0.0f32; rows * m]);
+            matmul(&mut a, &x[..rows * k], &w, rows, Kernel::Baseline);
+            matmul(&mut b, &x[..rows * k], &w, rows, Kernel::Tuned);
+            for (p, q) in a.iter().zip(&b) {
+                assert!((p - q).abs() <= 1e-4 * p.abs().max(1.0), "{p} vs {q}");
+            }
+        }
     }
 
     #[test]

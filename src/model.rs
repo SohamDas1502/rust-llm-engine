@@ -18,30 +18,35 @@
 //! with an empty cache every time reproduces the no-cache behaviour of stage 1.
 
 use crate::config::Config;
-use crate::ops::{self, RopeTable, bf16_to_f32, matmul, rms_norm};
+use crate::ops::{self, Kernel, Linear, RopeTable, bf16_to_f32, matmul, rms_norm};
+use crate::quant::Int8Tensor;
 use crate::weights::{Bf16Tensor, Weights};
 use anyhow::{Result, ensure};
 use rayon::prelude::*;
 
 struct Layer<'a> {
     input_norm: Vec<f32>,
-    wq: Bf16Tensor<'a>,
-    wk: Bf16Tensor<'a>,
-    wv: Bf16Tensor<'a>,
-    wo: Bf16Tensor<'a>,
+    wq: Linear<'a>,
+    wk: Linear<'a>,
+    wv: Linear<'a>,
+    wo: Linear<'a>,
     q_norm: Option<Vec<f32>>,
     k_norm: Option<Vec<f32>>,
     post_attn_norm: Vec<f32>,
-    w_gate: Bf16Tensor<'a>,
-    w_up: Bf16Tensor<'a>,
-    w_down: Bf16Tensor<'a>,
+    w_gate: Linear<'a>,
+    w_up: Linear<'a>,
+    w_down: Linear<'a>,
 }
 
 pub struct Model<'a> {
     pub cfg: Config,
-    /// [vocab, hidden]. Used both as the input lookup table and, because the
-    /// embeddings are tied, as the output (LM head) projection.
+    /// [vocab, hidden] embedding table, used as the input lookup (always the
+    /// exact bf16 rows from the checkpoint).
     embed: Bf16Tensor<'a>,
+    /// The output projection. Embeddings are tied, so this is the same table
+    /// as `embed`: either the bf16 original or its int8 copy.
+    lm_head: Linear<'a>,
+    kernel: Kernel,
     layers: Vec<Layer<'a>>,
     final_norm: Vec<f32>,
     rope: RopeTable,
@@ -84,8 +89,22 @@ impl KvCache {
     }
 }
 
+/// How to hold and multiply the weights.
+#[derive(Clone, Copy, Debug)]
+pub struct LoadOptions {
+    /// Quantise the large matrices to int8 at load time (stage 5).
+    pub int8: bool,
+    /// mlock the int8 copies (the bf16 mmap is locked separately).
+    pub lock: bool,
+    pub kernel: Kernel,
+}
+
 impl<'a> Model<'a> {
-    pub fn load(cfg: Config, w: &Weights<'a>) -> Result<Self> {
+    pub fn load(cfg: Config, w: &Weights<'a>, opts: LoadOptions) -> Result<Self> {
+        let linear = |name: &str, shape: [usize; 2]| -> Result<Linear<'a>> {
+            let t = w.bf16(name, &shape)?;
+            Ok(if opts.int8 { Linear::Int8(Int8Tensor::quantize(&t, opts.lock)?) } else { Linear::Bf16(t) })
+        };
         let (d, hd, ff) = (cfg.hidden_size, cfg.head_dim, cfg.intermediate_size_mlp);
         let (qd, kvd) = (cfg.q_dim(), cfg.kv_dim());
 
@@ -98,16 +117,16 @@ impl<'a> Model<'a> {
             };
             layers.push(Layer {
                 input_norm: w.f32_vec(&format!("{p}.input_layernorm.weight"), d)?,
-                wq: w.bf16(&format!("{p}.self_attn.q_proj.weight"), &[qd, d])?,
-                wk: w.bf16(&format!("{p}.self_attn.k_proj.weight"), &[kvd, d])?,
-                wv: w.bf16(&format!("{p}.self_attn.v_proj.weight"), &[kvd, d])?,
-                wo: w.bf16(&format!("{p}.self_attn.o_proj.weight"), &[d, qd])?,
+                wq: linear(&format!("{p}.self_attn.q_proj.weight"), [qd, d])?,
+                wk: linear(&format!("{p}.self_attn.k_proj.weight"), [kvd, d])?,
+                wv: linear(&format!("{p}.self_attn.v_proj.weight"), [kvd, d])?,
+                wo: linear(&format!("{p}.self_attn.o_proj.weight"), [d, qd])?,
                 q_norm: qk_norm("q_norm")?,
                 k_norm: qk_norm("k_norm")?,
                 post_attn_norm: w.f32_vec(&format!("{p}.post_attention_layernorm.weight"), d)?,
-                w_gate: w.bf16(&format!("{p}.feed_forward.gate_proj.weight"), &[ff, d])?,
-                w_up: w.bf16(&format!("{p}.feed_forward.up_proj.weight"), &[ff, d])?,
-                w_down: w.bf16(&format!("{p}.feed_forward.down_proj.weight"), &[d, ff])?,
+                w_gate: linear(&format!("{p}.feed_forward.gate_proj.weight"), [ff, d])?,
+                w_up: linear(&format!("{p}.feed_forward.up_proj.weight"), [ff, d])?,
+                w_down: linear(&format!("{p}.feed_forward.down_proj.weight"), [d, ff])?,
             });
         }
         let final_norm = w.f32_vec("model.norm.weight", d)?;
@@ -123,8 +142,18 @@ impl<'a> Model<'a> {
             names.iter().filter(|n| !is_known(n)).collect::<Vec<_>>()
         );
 
+        let lm_head = if opts.int8 { Linear::Int8(Int8Tensor::quantize(&embed, opts.lock)?) } else { Linear::Bf16(embed) };
         let rope = RopeTable::new(hd, cfg.max_position_embeddings, cfg.rope_theta);
-        Ok(Self { cfg, embed, layers, final_norm, rope })
+        Ok(Self { cfg, embed, lm_head, kernel: opts.kernel, layers, final_norm, rope })
+    }
+
+    /// Bytes of weights read per decode step (everything except the
+    /// embedding lookup, which touches one row).
+    pub fn weight_bytes_per_token(&self) -> usize {
+        let per_layer = |l: &Layer| -> usize {
+            [&l.wq, &l.wk, &l.wv, &l.wo, &l.w_gate, &l.w_up, &l.w_down].iter().map(|m| m.bytes()).sum()
+        };
+        self.layers.iter().map(per_layer).sum::<usize>() + self.lm_head.bytes()
     }
 
     /// Run the model over `tokens`, which sit at positions
@@ -170,7 +199,7 @@ impl<'a> Model<'a> {
         let mut last = h[(n - rows) * d..].to_vec();
         rms_norm(&mut last, &self.final_norm, cfg.rms_norm_eps);
         let mut logits = vec![0.0f32; rows * cfg.vocab_size];
-        matmul(&mut logits, &last, &self.embed, rows);
+        matmul(&mut logits, &last, &self.lm_head, rows, self.kernel);
         Ok(logits)
     }
 
@@ -195,9 +224,9 @@ impl<'a> Model<'a> {
         let mut q = vec![0.0f32; n * qd];
         let mut k = vec![0.0f32; n * kvd];
         let mut v = vec![0.0f32; n * kvd];
-        matmul(&mut q, &x, &l.wq, n);
-        matmul(&mut k, &x, &l.wk, n);
-        matmul(&mut v, &x, &l.wv, n);
+        matmul(&mut q, &x, &l.wq, n, self.kernel);
+        matmul(&mut k, &x, &l.wk, n, self.kernel);
+        matmul(&mut v, &x, &l.wv, n, self.kernel);
 
         // RoPE, then QK-norm, on every head of every position. The order
         // matters: Maincoder normalises *after* rotating (Qwen3 does the
@@ -266,7 +295,7 @@ impl<'a> Model<'a> {
         }
 
         let mut o = vec![0.0f32; n * d];
-        matmul(&mut o, &attn, &l.wo, n);
+        matmul(&mut o, &attn, &l.wo, n, self.kernel);
         for (hi, oi) in h.iter_mut().zip(&o) {
             *hi += oi; // residual
         }
@@ -277,13 +306,13 @@ impl<'a> Model<'a> {
         rms_norm(&mut x, &l.post_attn_norm, eps);
         let mut gate = vec![0.0f32; n * ff];
         let mut up = vec![0.0f32; n * ff];
-        matmul(&mut gate, &x, &l.w_gate, n);
-        matmul(&mut up, &x, &l.w_up, n);
+        matmul(&mut gate, &x, &l.w_gate, n, self.kernel);
+        matmul(&mut up, &x, &l.w_up, n, self.kernel);
         for (g, u) in gate.iter_mut().zip(&up) {
             *g = ops::silu(*g) * u;
         }
         let mut down = vec![0.0f32; n * d];
-        matmul(&mut down, &gate, &l.w_down, n);
+        matmul(&mut down, &gate, &l.w_down, n, self.kernel);
         for (hi, di) in h.iter_mut().zip(&down) {
             *hi += di; // residual
         }

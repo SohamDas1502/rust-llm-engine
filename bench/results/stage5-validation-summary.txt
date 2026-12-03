@@ -1,0 +1,12 @@
+tuned-bf16  prefill     fib_short     worst rel-L2 2.63e-06, worst max|diff| 5.15e-05 | argmax mismatches 0, top-5 overlap min 5/5
+tuned-bf16  incremental fib_short     worst rel-L2 2.63e-06, worst max|diff| 5.15e-05 | argmax mismatches 0, top-5 overlap min 5/5
+tuned-bf16  prefill     fib_docstring worst rel-L2 3.71e-06, worst max|diff| 5.15e-05 | argmax mismatches 0, top-5 overlap min 5/5
+tuned-bf16  incremental fib_docstring worst rel-L2 3.71e-06, worst max|diff| 5.15e-05 | argmax mismatches 0, top-5 overlap min 5/5
+tuned-bf16  prefill     dijkstra      worst rel-L2 7.41e-06, worst max|diff| 7.08e-05 | argmax mismatches 0, top-5 overlap min 5/5
+tuned-bf16  incremental dijkstra      worst rel-L2 7.41e-06, worst max|diff| 7.08e-05 | argmax mismatches 0, top-5 overlap min 5/5
+tuned-int8  prefill     fib_short     worst rel-L2 2.68e-02, worst max|diff| 4.08e-01 | argmax mismatches 0, top-5 overlap min 4/5
+tuned-int8  incremental fib_short     worst rel-L2 2.68e-02, worst max|diff| 4.08e-01 | argmax mismatches 0, top-5 overlap min 4/5
+tuned-int8  prefill     fib_docstring worst rel-L2 3.07e-02, worst max|diff| 4.08e-01 | argmax mismatches 1, top-5 overlap min 5/5
+tuned-int8  incremental fib_docstring worst rel-L2 3.07e-02, worst max|diff| 4.08e-01 | argmax mismatches 1, top-5 overlap min 5/5
+tuned-int8  prefill     dijkstra      worst rel-L2 9.36e-02, worst max|diff| 5.25e-01 | argmax mismatches 1, top-5 overlap min 4/5
+tuned-int8  incremental dijkstra      worst rel-L2 9.36e-02, worst max|diff| 5.25e-01 | argmax mismatches 1, top-5 overlap min 4/5

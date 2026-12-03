@@ -1,0 +1,7 @@
+# 2026-12-03, Apple M1 8 GB, battery, tuned kernel (prefill path still dot4 at the time; decode path final)
+# for t in 4 6 8; do RAYON_NUM_THREADS=$t ./target/release/rust-llm-engine bench \
+#     --prompt-file tools/prompts/fib_docstring.txt --gen-tokens 32 --repeats 2; done
+# Only decode_tok_per_s_median was kept from the terminal output:
+tuned bf16, 4 threads:   "decode_tok_per_s_median": 10.585903281894664,
+tuned bf16, 6 threads:   "decode_tok_per_s_median": 11.063002415883153,
+tuned bf16, 8 threads:   "decode_tok_per_s_median": 10.724037924573508,

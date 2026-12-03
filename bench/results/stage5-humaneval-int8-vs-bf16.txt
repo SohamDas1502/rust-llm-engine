@@ -1,0 +1,3 @@
+int8 vs bf16 HumanEval completions: 143/164 byte-identical
+passed with bf16 but failed with int8 (0): 
+failed with bf16 but passed with int8 (0): 

@@ -1,0 +1,189 @@
+date: 2026-12-03T05:50:23Z
+git: f113bd8+dirty
+machine: Apple M1, 8 GB RAM, 4P+4E cores
+os: macOS 14.6.1
+rustc: 1.95.0
+swap: total = 6144.00M  used = 5406.06M  free = 737.94M  (encrypted)
+memory: System-wide memory free percentage: 52%
+on power: 'Battery Power'
+
+== memory bandwidth
+{
+  "buffer_bytes": 1073741824,
+  "label": "",
+  "read_gb_per_s_all_threads_median": 55.18915511866029,
+  "read_gb_per_s_one_thread_median": 19.64669500642806,
+  "repeats": 10,
+  "threads": 8
+}
+== baseline bf16: 18-token prompt, 64 new tokens
+loaded 32 layers in 7.10s (bf16, 2.05 GB of weights per token, kernel Baseline, mlock on, 8 rayon threads)
+warm-up...
+run 1: prefill 0.712s, 63 decode steps, median step 113.1 ms, total 8.69s
+run 2: prefill 0.731s, 63 decode steps, median step 123.1 ms, total 9.12s
+run 3: prefill 0.793s, 63 decode steps, median step 106.9 ms, total 7.82s
+{
+  "decode_step_ms": {
+    "max": 281.497667,
+    "p10": 101.01691699999999,
+    "p50": 113.04404099999999,
+    "p90": 146.63750000000002
+  },
+  "decode_tok_per_s_median": 8.846109809538744,
+  "end_to_end_tok_per_s_median": 7.366854253469295,
+  "gen_tokens": 64,
+  "kernel": "baseline",
+  "kv_cache": true,
+  "label": "baseline bf16 short",
+  "mlock": true,
+  "prefill_secs_median": 0.730985375,
+  "prefill_tok_per_s_median": 24.624295663918033,
+  "prompt_tokens": 18,
+  "repeats": 3,
+  "threads": 8,
+  "weight_bytes_per_token": 2052194304,
+  "weights": "bf16"
+}
+== baseline bf16: 151-token prompt, 128 new tokens
+loaded 32 layers in 195.31ms (bf16, 2.05 GB of weights per token, kernel Baseline, mlock on, 8 rayon threads)
+warm-up...
+run 1: prefill 6.282s, 127 decode steps, median step 111.6 ms, total 22.14s
+run 2: prefill 6.055s, 127 decode steps, median step 108.7 ms, total 21.96s
+run 3: prefill 5.923s, 127 decode steps, median step 110.1 ms, total 20.95s
+{
+  "decode_step_ms": {
+    "max": 363.9145,
+    "p10": 103.004083,
+    "p50": 110.06925,
+    "p90": 144.62670799999998
+  },
+  "decode_tok_per_s_median": 9.085189551123499,
+  "end_to_end_tok_per_s_median": 5.828776004859534,
+  "gen_tokens": 128,
+  "kernel": "baseline",
+  "kv_cache": true,
+  "label": "baseline bf16 long",
+  "mlock": true,
+  "prefill_secs_median": 6.054645583,
+  "prefill_tok_per_s_median": 24.939527496699718,
+  "prompt_tokens": 151,
+  "repeats": 3,
+  "threads": 8,
+  "weight_bytes_per_token": 2052194304,
+  "weights": "bf16"
+}
+== tuned bf16: 18-token prompt, 64 new tokens
+loaded 32 layers in 96.82ms (bf16, 2.05 GB of weights per token, kernel Tuned, mlock on, 8 rayon threads)
+warm-up...
+run 1: prefill 0.722s, 63 decode steps, median step 78.1 ms, total 6.00s
+run 2: prefill 0.695s, 63 decode steps, median step 87.0 ms, total 6.64s
+run 3: prefill 0.745s, 63 decode steps, median step 82.4 ms, total 6.29s
+{
+  "decode_step_ms": {
+    "max": 253.115667,
+    "p10": 70.345167,
+    "p50": 82.589708,
+    "p90": 103.558166
+  },
+  "decode_tok_per_s_median": 12.10804619868616,
+  "end_to_end_tok_per_s_median": 10.181115684835929,
+  "gen_tokens": 64,
+  "kernel": "tuned",
+  "kv_cache": true,
+  "label": "tuned bf16 short",
+  "mlock": true,
+  "prefill_secs_median": 0.722073417,
+  "prefill_tok_per_s_median": 24.92821308224396,
+  "prompt_tokens": 18,
+  "repeats": 3,
+  "threads": 8,
+  "weight_bytes_per_token": 2052194304,
+  "weights": "bf16"
+}
+== tuned bf16: 151-token prompt, 128 new tokens
+loaded 32 layers in 102.68ms (bf16, 2.05 GB of weights per token, kernel Tuned, mlock on, 8 rayon threads)
+warm-up...
+run 1: prefill 5.717s, 127 decode steps, median step 100.1 ms, total 19.55s
+run 2: prefill 6.390s, 127 decode steps, median step 91.7 ms, total 19.01s
+run 3: prefill 5.693s, 127 decode steps, median step 91.8 ms, total 18.92s
+{
+  "decode_step_ms": {
+    "max": 293.13270800000004,
+    "p10": 75.492,
+    "p50": 94.918459,
+    "p90": 132.612542
+  },
+  "decode_tok_per_s_median": 10.535358564976281,
+  "end_to_end_tok_per_s_median": 6.731557537470589,
+  "gen_tokens": 128,
+  "kernel": "tuned",
+  "kv_cache": true,
+  "label": "tuned bf16 long",
+  "mlock": true,
+  "prefill_secs_median": 5.717286083,
+  "prefill_tok_per_s_median": 26.411132451284754,
+  "prompt_tokens": 151,
+  "repeats": 3,
+  "threads": 8,
+  "weight_bytes_per_token": 2052194304,
+  "weights": "bf16"
+}
+== tuned int8: 18-token prompt, 64 new tokens
+loaded 32 layers in 1.42s (int8, 1.03 GB of weights per token, kernel Tuned, mlock on, 8 rayon threads)
+warm-up...
+run 1: prefill 0.701s, 63 decode steps, median step 76.8 ms, total 5.73s
+run 2: prefill 0.711s, 63 decode steps, median step 87.2 ms, total 6.66s
+run 3: prefill 0.696s, 63 decode steps, median step 76.0 ms, total 5.75s
+{
+  "decode_step_ms": {
+    "max": 205.363709,
+    "p10": 74.314916,
+    "p50": 77.05595799999999,
+    "p90": 99.341917
+  },
+  "decode_tok_per_s_median": 12.97758182436717,
+  "end_to_end_tok_per_s_median": 11.139161023127636,
+  "gen_tokens": 64,
+  "kernel": "tuned",
+  "kv_cache": true,
+  "label": "tuned int8 short",
+  "mlock": true,
+  "prefill_secs_median": 0.701148833,
+  "prefill_tok_per_s_median": 25.67215283377645,
+  "prompt_tokens": 18,
+  "repeats": 3,
+  "threads": 8,
+  "weight_bytes_per_token": 1028441600,
+  "weights": "int8"
+}
+== tuned int8: 151-token prompt, 128 new tokens
+loaded 32 layers in 3.41s (int8, 1.03 GB of weights per token, kernel Tuned, mlock on, 8 rayon threads)
+warm-up...
+run 1: prefill 6.459s, 127 decode steps, median step 79.0 ms, total 16.97s
+run 2: prefill 5.687s, 127 decode steps, median step 78.9 ms, total 16.11s
+run 3: prefill 5.586s, 127 decode steps, median step 78.6 ms, total 16.12s
+{
+  "decode_step_ms": {
+    "max": 170.324708,
+    "p10": 76.273709,
+    "p50": 78.803292,
+    "p90": 86.856833
+  },
+  "decode_tok_per_s_median": 12.68982519156687,
+  "end_to_end_tok_per_s_median": 7.938288304878769,
+  "gen_tokens": 128,
+  "kernel": "tuned",
+  "kv_cache": true,
+  "label": "tuned int8 long",
+  "mlock": true,
+  "prefill_secs_median": 5.6867666660000005,
+  "prefill_tok_per_s_median": 26.55287421986165,
+  "prompt_tokens": 151,
+  "repeats": 3,
+  "threads": 8,
+  "weight_bytes_per_token": 1028441600,
+  "weights": "int8"
+}
+
+swap: total = 6144.00M  used = 5580.44M  free = 563.56M  (encrypted)
+memory: System-wide memory free percentage: 56%

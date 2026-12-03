@@ -5,6 +5,7 @@ mod detok;
 mod engine;
 mod model;
 mod ops;
+mod quant;
 mod sampler;
 mod server;
 mod weights;
@@ -18,7 +19,7 @@ use tokenizers::Tokenizer;
 
 use config::Config;
 use engine::GenParams;
-use model::{KvCache, Model};
+use model::{KvCache, LoadOptions, Model};
 use sampler::SamplerConfig;
 use weights::Weights;
 
@@ -31,6 +32,12 @@ struct Cli {
     /// Don't pin the weights in RAM with mlock (see weights::mmap_file).
     #[arg(long, global = true)]
     no_mlock: bool,
+    /// Quantise weights to int8 (per-row scales) at load time.
+    #[arg(long, global = true)]
+    int8: bool,
+    /// Matmul implementation (stage 5 keeps the stage 2 one for comparison).
+    #[arg(long, global = true, value_enum, default_value_t = ops::Kernel::Tuned)]
+    kernel: ops::Kernel,
     #[command(subcommand)]
     cmd: Command,
 }
@@ -124,6 +131,19 @@ impl PromptArgs {
     }
 }
 
+impl Cli {
+    fn load_options(&self) -> LoadOptions {
+        LoadOptions { int8: self.int8, lock: !self.no_mlock, kernel: self.kernel }
+    }
+
+    /// Lock the bf16 file only when it is what decode reads. With int8 the
+    /// file is only touched for one embedding row per token, so pinning all
+    /// 2 GB of it would waste RAM.
+    fn lock_mmap(&self) -> bool {
+        !self.no_mlock && !self.int8
+    }
+}
+
 fn main() -> Result<()> {
     let cli = Cli::parse();
 
@@ -134,21 +154,25 @@ fn main() -> Result<()> {
 
     if let Command::Serve { addr, max_in_flight } = &cli.cmd {
         let rt = tokio::runtime::Runtime::new()?;
-        return rt.block_on(server::serve(cli.model_dir.clone(), addr.clone(), !cli.no_mlock, *max_in_flight));
+        return rt.block_on(server::serve(cli.model_dir.clone(), addr.clone(), cli.load_options(), *max_in_flight));
     }
 
     let cfg = Config::load(&cli.model_dir.join("config.json"))?;
     let tokenizer = Tokenizer::from_file(cli.model_dir.join("tokenizer.json")).map_err(|e| anyhow!("loading tokenizer: {e}"))?;
 
     let t0 = Instant::now();
-    let mmap = weights::mmap_file(&cli.model_dir.join("model.safetensors"), !cli.no_mlock)?;
+    let opts = cli.load_options();
+    let mmap = weights::mmap_file(&cli.model_dir.join("model.safetensors"), cli.lock_mmap())?;
     let w = Weights::parse(&mmap)?;
-    let model = Model::load(cfg, &w)?;
+    let model = Model::load(cfg, &w, opts)?;
     eprintln!(
-        "loaded {} layers in {:.2?} (mmap{}, {} rayon threads)",
+        "loaded {} layers in {:.2?} ({}, {:.2} GB of weights per token, kernel {:?}, mlock {}, {} rayon threads)",
         model.cfg.num_hidden_layers,
         t0.elapsed(),
-        if cli.no_mlock { "" } else { " + mlock" },
+        if opts.int8 { "int8" } else { "bf16" },
+        model.weight_bytes_per_token() as f64 / 1e9,
+        opts.kernel,
+        if cli.no_mlock { "off" } else { "on" },
         rayon::current_num_threads()
     );
 
@@ -166,7 +190,11 @@ fn main() -> Result<()> {
         Command::Logits { prompt, out, incremental } => dump_logits(&model, &tokenizer, &prompt.text()?, &out, incremental),
         Command::Bench { prompt, gen_tokens, repeats, no_cache, out, label } => {
             let args = bench::BenchArgs { prompt: prompt.text()?, gen_tokens, repeats, use_cache: !no_cache };
-            let result = bench::run(&model, &tokenizer, &args)?;
+            let mut result = bench::run(&model, &tokenizer, &args)?;
+            result["weights"] = (if cli.int8 { "int8" } else { "bf16" }).into();
+            result["kernel"] = format!("{:?}", cli.kernel).to_lowercase().into();
+            result["mlock"] = (!cli.no_mlock).into();
+            result["weight_bytes_per_token"] = model.weight_bytes_per_token().into();
             emit(&result, out.as_deref(), &label)
         }
         Command::BenchMemory { .. } | Command::Serve { .. } => unreachable!("handled above"),

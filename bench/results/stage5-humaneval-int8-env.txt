@@ -1,0 +1,9 @@
+date: 2026-12-03T05:57:10Z
+git: f113bd8+dirty
+machine: Apple M1, 8 GB RAM, 4P+4E cores
+os: macOS 14.6.1
+rustc: 1.95.0
+swap: total = 6144.00M  used = 5610.88M  free = 533.12M  (encrypted)
+memory: System-wide memory free percentage: 57%
+on power: 'Battery Power'
+engine: f113bd8+stage5 working tree, int8 weights (per-row), f32 compute, tuned kernel, greedy

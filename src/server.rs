@@ -23,7 +23,7 @@
 use crate::chat::{ChatTemplate, Message};
 use crate::config::Config;
 use crate::engine::{self, Finish, GenParams};
-use crate::model::Model;
+use crate::model::{LoadOptions, Model};
 use crate::sampler::SamplerConfig;
 use crate::weights::{self, Weights};
 use anyhow::{Result, anyhow};
@@ -60,7 +60,7 @@ enum Event {
     Error(String),
 }
 
-fn spawn_engine(model_dir: PathBuf, tokenizer: Tokenizer, mlock: bool) -> Result<std::sync::mpsc::Sender<Job>> {
+fn spawn_engine(model_dir: PathBuf, tokenizer: Tokenizer, opts: LoadOptions) -> Result<std::sync::mpsc::Sender<Job>> {
     let (job_tx, job_rx) = std::sync::mpsc::channel::<Job>();
     let (ready_tx, ready_rx) = std::sync::mpsc::channel::<Result<()>>();
 
@@ -69,14 +69,14 @@ fn spawn_engine(model_dir: PathBuf, tokenizer: Tokenizer, mlock: bool) -> Result
         // for the life of the server, so the borrowed views stay valid.
         let load = || -> Result<_> {
             let cfg = Config::load(&model_dir.join("config.json"))?;
-            let mmap = weights::mmap_file(&model_dir.join("model.safetensors"), mlock)?;
+            let mmap = weights::mmap_file(&model_dir.join("model.safetensors"), opts.lock && !opts.int8)?;
             Ok((cfg, mmap))
         };
         let (cfg, mmap) = match load() {
             Ok(x) => x,
             Err(e) => return drop(ready_tx.send(Err(e))),
         };
-        let model = match Weights::parse(&mmap).and_then(|w| Model::load(cfg, &w)) {
+        let model = match Weights::parse(&mmap).and_then(|w| Model::load(cfg, &w, opts)) {
             Ok(m) => m,
             Err(e) => return drop(ready_tx.send(Err(e))),
         };
@@ -145,7 +145,7 @@ impl Drop for Admitted {
     }
 }
 
-pub async fn serve(model_dir: PathBuf, addr: String, mlock: bool, max_in_flight: usize) -> Result<()> {
+pub async fn serve(model_dir: PathBuf, addr: String, opts: LoadOptions, max_in_flight: usize) -> Result<()> {
     let cfg = Config::load(&model_dir.join("config.json"))?;
     let tokenizer = Tokenizer::from_file(model_dir.join("tokenizer.json")).map_err(|e| anyhow!("loading tokenizer: {e}"))?;
     let template = ChatTemplate::load(&model_dir.join("chat_template.jinja"), &tokenizer)?;
@@ -153,7 +153,7 @@ pub async fn serve(model_dir: PathBuf, addr: String, mlock: bool, max_in_flight:
 
     let jobs = {
         let (dir, tok) = (model_dir.clone(), tokenizer.clone());
-        tokio::task::spawn_blocking(move || spawn_engine(dir, tok, mlock)).await??
+        tokio::task::spawn_blocking(move || spawn_engine(dir, tok, opts)).await??
     };
     let state = Arc::new(AppState {
         jobs,
@@ -175,7 +175,7 @@ pub async fn serve(model_dir: PathBuf, addr: String, mlock: bool, max_in_flight:
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
-    eprintln!("serving {MODEL_NAME} on http://{addr}");
+    eprintln!("serving {MODEL_NAME} on http://{addr} ({}, kernel {:?})", if opts.int8 { "int8" } else { "bf16" }, opts.kernel);
     axum::serve(listener, app).await?;
     Ok(())
 }
