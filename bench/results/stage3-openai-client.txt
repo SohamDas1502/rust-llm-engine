@@ -1,0 +1,35 @@
+# 2026-12-03T02:26:07Z .venv/bin/python tools/test_server.py (openai 3.62.0)
+1. /v1/models
+   ['Maincoder-1B']
+  PASS: lists Maincoder-1B
+2. /v1/completions, non-streaming, greedy, stop sequences
+   (2.8s, finish=stop, usage=CompletionUsage(completion_tokens=8, prompt_tokens=24, total_tokens=32, completion_tokens_details=None, prompt_tokens_details=None))
+   def is_palindrome(s: str) -> bool:
+       """Return True if s reads the same forwards and backwards."""
+       return s == s[::-1]
+   
+  PASS: returns text
+  PASS: stop sequence not included
+  PASS: usage counts tokens
+3. /v1/completions, streaming gives the same text as non-streaming
+   10 chunks
+  PASS: streamed == non-streamed
+  PASS: arrived in several chunks
+4. max_tokens is respected and reported as finish_reason=length
+   text='    return s == s' finish=length
+  PASS: 5 tokens
+  PASS: finish_reason length
+5. /v1/chat/completions, non-streaming
+   finish=stop usage=CompletionUsage(completion_tokens=14, prompt_tokens=32, total_tokens=46, completion_tokens_details=None, prompt_tokens_details=None)
+   s = input("Enter a string: ")
+   print(s[::-1])
+  PASS: assistant reply
+6. /v1/chat/completions, streaming matches non-streaming
+  PASS: streamed == non-streamed
+7. sampling with a seed is reproducible
+   '    return s == s[::-1]\n'
+  PASS: same seed, same text
+8. bad requests get a 400
+   BadRequestError: Error code: 400 - temperature must be >= 0 and top_p in (0, 1]
+  PASS: rejected top_p=0
+all checks passed

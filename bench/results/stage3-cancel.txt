@@ -1,0 +1,4 @@
+# 2026-12-03T02:26:58Z cancellation: client disconnects 3 s into a 300-token stream (curl --max-time 3)
+chunks received before disconnect: 14
+server log for that request:
+request: 5 prompt tokens, 16 generated, prefill 0.25s, decode 4.98 tok/s, total 3.30s, finish Cancelled

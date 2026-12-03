@@ -1,0 +1,5 @@
+# 2026-12-03T02:27:21Z admission control: --max-in-flight 1, two simultaneous requests
+request B: HTTP/1.1 429 Too Many Requests
+request B: retry-after: 10
+request B: {"error":{"message":"server busy: 1 requests in flight","type":"rate_limit_error"}}
+request A: HTTP 200

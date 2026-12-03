@@ -1,0 +1,77 @@
+# 2026-12-03T02:25:48Z tools/test_server_curl.sh
++ curl -s http://127.0.0.1:8000/health
+ok+ echo
+
++ curl -s http://127.0.0.1:8000/v1/models
+{"data":[{"id":"Maincoder-1B","object":"model","owned_by":"Maincode"}],"object":"list"}+ echo
+
++ curl -s http://127.0.0.1:8000/v1/completions -H 'Content-Type: application/json' -d '{
+  "model": "Maincoder-1B",
+  "prompt": "def add(a, b):\n",
+  "max_tokens": 24, "temperature": 0, "stop": ["\ndef"]
+}'
+{"choices":[{"finish_reason":"length","index":0,"logprobs":null,"text":"    \"\"\"Return the sum of two integers.\n\n    The function takes two arguments, both of which are expected to be\n"}],"created":1796264748,"id":"cmpl-1","model":"Maincoder-1B","object":"text_completion","usage":{"completion_tokens":24,"prompt_tokens":6,"total_tokens":30}}+ echo
+
++ curl -sN http://127.0.0.1:8000/v1/completions -H 'Content-Type: application/json' -d '{
+  "model": "Maincoder-1B",
+  "prompt": "def add(a, b):\n",
+  "max_tokens": 12, "temperature": 0, "stream": true
+}'
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":"   "}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":" \"\"\""}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":"Return"}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":" the"}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":" sum"}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":" of"}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":" two"}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":" integers"}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":".\n\n"}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":"   "}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":" The"}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":null,"index":0,"logprobs":null,"text":" function"}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: {"choices":[{"finish_reason":"length","index":0,"logprobs":null,"text":""}],"created":1796264755,"id":"cmpl-2","model":"Maincoder-1B","object":"text_completion"}
+
+data: [DONE]
+
++ echo
+
++ curl -sN http://127.0.0.1:8000/v1/chat/completions -H 'Content-Type: application/json' -d '{
+  "model": "Maincoder-1B",
+  "messages": [{"role": "user", "content": "Say hi in Python."}],
+  "max_tokens": 16, "temperature": 0, "stream": true
+}'
+data: {"choices":[{"delta":{"content":"","role":"assistant"},"finish_reason":null,"index":0}],"created":1796264759,"id":"chatcmpl-3","model":"Maincoder-1B","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"print"},"finish_reason":null,"index":0}],"created":1796264759,"id":"chatcmpl-3","model":"Maincoder-1B","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"(\""},"finish_reason":null,"index":0}],"created":1796264759,"id":"chatcmpl-3","model":"Maincoder-1B","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"Hello"},"finish_reason":null,"index":0}],"created":1796264759,"id":"chatcmpl-3","model":"Maincoder-1B","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":","},"finish_reason":null,"index":0}],"created":1796264759,"id":"chatcmpl-3","model":"Maincoder-1B","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":" Python"},"finish_reason":null,"index":0}],"created":1796264759,"id":"chatcmpl-3","model":"Maincoder-1B","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{"content":"!\")"},"finish_reason":null,"index":0}],"created":1796264759,"id":"chatcmpl-3","model":"Maincoder-1B","object":"chat.completion.chunk"}
+
+data: {"choices":[{"delta":{},"finish_reason":"stop","index":0}],"created":1796264759,"id":"chatcmpl-3","model":"Maincoder-1B","object":"chat.completion.chunk"}
+
+data: [DONE]
+
++ echo
+
++ curl -s http://127.0.0.1:8000/v1/completions -H 'Content-Type: application/json' -d '{"prompt": "x", "top_p": 0}'
+{"error":{"message":"temperature must be >= 0 and top_p in (0, 1]","type":"invalid_request_error"}}+ echo
+

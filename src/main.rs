@@ -1,10 +1,12 @@
 mod bench;
+mod chat;
 mod config;
 mod detok;
 mod engine;
 mod model;
 mod ops;
 mod sampler;
+mod server;
 mod weights;
 
 use anyhow::{Context, Result, anyhow};
@@ -84,6 +86,14 @@ enum Command {
         #[arg(long, default_value = "")]
         label: String,
     },
+    /// Serve an OpenAI-compatible API (/v1/completions, /v1/chat/completions).
+    Serve {
+        #[arg(long, default_value = "127.0.0.1:8000")]
+        addr: String,
+        /// Requests allowed in flight (1 running + the rest queued); more get 429.
+        #[arg(long, default_value_t = 8)]
+        max_in_flight: usize,
+    },
     /// Measure sustained memory read bandwidth (the decode speed ceiling).
     BenchMemory {
         #[arg(long, default_value_t = 10)]
@@ -122,6 +132,11 @@ fn main() -> Result<()> {
         return emit(&result, out.as_deref(), "");
     }
 
+    if let Command::Serve { addr, max_in_flight } = &cli.cmd {
+        let rt = tokio::runtime::Runtime::new()?;
+        return rt.block_on(server::serve(cli.model_dir.clone(), addr.clone(), !cli.no_mlock, *max_in_flight));
+    }
+
     let cfg = Config::load(&cli.model_dir.join("config.json"))?;
     let tokenizer = Tokenizer::from_file(cli.model_dir.join("tokenizer.json")).map_err(|e| anyhow!("loading tokenizer: {e}"))?;
 
@@ -154,7 +169,7 @@ fn main() -> Result<()> {
             let result = bench::run(&model, &tokenizer, &args)?;
             emit(&result, out.as_deref(), &label)
         }
-        Command::BenchMemory { .. } => unreachable!("handled above"),
+        Command::BenchMemory { .. } | Command::Serve { .. } => unreachable!("handled above"),
     }
 }
 
